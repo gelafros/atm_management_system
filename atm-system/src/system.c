@@ -1,5 +1,13 @@
 #include "header.h"
 
+// clearInputBuffer consumes all remaining characters on the current stdin line up to '\n' or EOF.
+static void clearInputBuffer(void)
+{
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF)
+        ;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper: populate a struct Record from a prepared SQLite statement result row.
 // Must be called inside a sqlite3_step() == SQLITE_ROW block.
@@ -12,23 +20,29 @@ static void readRecordFromStmt(sqlite3_stmt *stmt, char name[100], struct Record
     r->userId = sqlite3_column_int(stmt, 1);
 
     // Copy the owner name from the result row into the caller's buffer
-    strncpy(name, (const char *)sqlite3_column_text(stmt, 2), 99);
+    const char *ownerName = (const char *)sqlite3_column_text(stmt, 2);
+    strncpy(name, ownerName ? ownerName : "", 99);
     name[99] = '\0';
 
     r->accountNbr = sqlite3_column_int(stmt, 3);
 
     // deposit_date is stored as "MM/DD/YYYY" text — parse it back into struct Date
     const char *dateStr = (const char *)sqlite3_column_text(stmt, 4);
-    sscanf(dateStr, "%d/%d/%d", &r->deposit.month, &r->deposit.day, &r->deposit.year);
+    if (dateStr != NULL)
+    {
+        sscanf(dateStr, "%d/%d/%d", &r->deposit.month, &r->deposit.day, &r->deposit.year);
+    }
 
-    strncpy(r->country, (const char *)sqlite3_column_text(stmt, 5), 99);
+    const char *countryStr = (const char *)sqlite3_column_text(stmt, 5);
+    strncpy(r->country, countryStr ? countryStr : "", 99);
     r->country[99] = '\0';
 
     // phone is stored as INTEGER — use int64 to handle large international numbers
     r->phone  = (long long)sqlite3_column_int64(stmt, 6);
     r->amount = sqlite3_column_double(stmt, 7);
 
-    strncpy(r->accountType, (const char *)sqlite3_column_text(stmt, 8), 9);
+    const char *typeStr = (const char *)sqlite3_column_text(stmt, 8);
+    strncpy(r->accountType, typeStr ? typeStr : "", 9);
     r->accountType[9] = '\0';
 }
 
@@ -45,9 +59,10 @@ void stayOrReturn(int notGood, void f(struct User u, sqlite3 *db), struct User u
         else
             printf("%s\n✖ Transfer failed! The recipient user does not exist.%s\n", COLOR_RED, COLOR_RESET);
     invalid:
-        printf("\nEnter 0 to try again, 1 to return to main menu and 2 to exit:");
-        if (scanf("%d", &option) != 1) {
-            while (getchar() != '\n');
+        printf("\nEnter 0 to try again, 1 to return to main menu and 2 to exit: ");
+        if (scanf("%d", &option) != 1)
+        {
+            clearInputBuffer();
             option = -1;
         }
         if (option == 0)
@@ -72,9 +87,10 @@ void stayOrReturn(int notGood, void f(struct User u, sqlite3 *db), struct User u
     }
     else
     {
-        printf("\nEnter 1 to go to the main menu and 0 to exit:");
-        if (scanf("%d", &option) != 1) {
-            while (getchar() != '\n');
+        printf("\nEnter 1 to go to the main menu and 0 to exit: ");
+        if (scanf("%d", &option) != 1)
+        {
+            clearInputBuffer();
             option = -1;
         }
     }
@@ -98,8 +114,9 @@ void success(struct User u)
     printf("%s\n✔ Success! The operation was completed successfully.%s\n\n", COLOR_GREEN, COLOR_RESET);
 invalid:
     printf("Enter 1 to go to the main menu and 0 to exit!\n");
-    if (scanf("%d", &option) != 1) {
-        while (getchar() != '\n');
+    if (scanf("%d", &option) != 1)
+    {
+        clearInputBuffer();
         option = -1;
     }
     system("clear");
@@ -197,13 +214,12 @@ noAccount:
     printf("\t\t" COLOR_CYAN "└──────────────────────────────────────────────┘" COLOR_RESET "\n");
 
     // --- Deposit date ---
-    // The user enters any valid date 
-    // to verify interest calculations — we accept any date, not just today)
+    // The user enters any valid date to verify interest calculations (accepts any date, not just today)
     printf("\nEnter the date (mm/dd/yyyy) or enter 0 to return to main menu: ");
     char dateInput[50];
     if (scanf("%49s", dateInput) != 1)
     {
-        while (getchar() != '\n');
+        clearInputBuffer();
         goto noAccount;
     }
     if (strcmp(dateInput, "0") == 0)
@@ -230,7 +246,7 @@ enterAccountNbr:
     printf("\nEnter the account number (or press 0 to auto-generate, or enter -1 to cancel): ");
     if (scanf("%d", &r.accountNbr) != 1)
     {
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
         sleep(3);
         goto enterAccountNbr;
@@ -284,7 +300,11 @@ enterAccountNbr:
     {
         printf("\nEnter the country (or enter 0 to cancel): ");
         // Use a width limit of 99 to prevent buffer overflow on the 100-byte country buffer.
-        scanf("%99s", r.country);
+        if (scanf("%99s", r.country) != 1)
+        {
+            clearInputBuffer();
+            continue;
+        }
         if (strcmp(r.country, "0") == 0)
         {
             printf("\nAccount creation cancelled.\n");
@@ -303,8 +323,12 @@ enterAccountNbr:
     while (!phoneValid)
     {
         printf("\nEnter phone number (with country code e.g. %d...) or enter 0 to cancel: ", code);
-        scanf("%19s", phoneStr);
-        while (getchar() != '\n');
+        if (scanf("%19s", phoneStr) != 1)
+        {
+            clearInputBuffer();
+            continue;
+        }
+        clearInputBuffer();
 
         if (strcmp(phoneStr, "0") == 0)
         {
@@ -335,7 +359,7 @@ enterAccountNbr:
             if (r.amount > 0.0)
                 break;
         }
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid deposit amount! Must be a positive number (or 0 to cancel).%s\n", COLOR_RED, COLOR_RESET);
     }
 
@@ -353,7 +377,7 @@ enterAccountNbr:
         printf("\n\tEnter your choice: ");
         if (scanf("%d", &typeChoice) != 1)
         {
-            while (getchar() != '\n');
+            clearInputBuffer();
             typeChoice = -1;
         }
         if (typeChoice == 0)
@@ -378,7 +402,7 @@ enterAccountNbr:
     // --- Format the date as a TEXT string for database storage ---
     // Stored as "MM/DD/YYYY" to match the format expected by the audit
     char dateStr[20];
-    sprintf(dateStr, "%d/%d/%d", r.deposit.month, r.deposit.day, r.deposit.year);
+    snprintf(dateStr, sizeof(dateStr), "%d/%d/%d", r.deposit.month, r.deposit.day, r.deposit.year);
 
     // --- INSERT the new account into the database ---
     // The id column is AUTOINCREMENT — SQLite assigns it automatically.
@@ -432,7 +456,7 @@ void checkAllAccounts(struct User u, sqlite3 *db)
 
         found = 1;
         printf("_____________________\n");
-        printf("\nAccount number:%d\nDeposit Date:%d/%d/%d \ncountry:%s \nPhone number:+%lld \nAmount deposited: $%.2f \nType Of Account:%s\n",
+        printf("\nAccount number: %d\nDeposit Date: %d/%d/%d\nCountry: %s\nPhone number: +%lld\nAmount deposited: $%.2f\nType Of Account: %s\n",
                r.accountNbr,
                r.deposit.month, r.deposit.day, r.deposit.year,
                r.country,
@@ -501,7 +525,7 @@ void checkAcc(struct User u, sqlite3 *db)
         printf("Enter the account number to see full details and interest (or enter -1 to return to main menu): ");
         if (scanf("%d", &accNbr) == 1)
             break;
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
     }
     if (accNbr == -1)
@@ -530,7 +554,7 @@ void checkAcc(struct User u, sqlite3 *db)
         found = 1;
 
         printf("_____________________\n");
-        printf("\nAccount number:%d\nDeposit Date:%d/%d/%d \ncountry:%s \nPhone number:+%lld \nAmount deposited: $%.2f \nType Of Account:%s\n",
+        printf("\nAccount number: %d\nDeposit Date: %d/%d/%d\nCountry: %s\nPhone number: +%lld\nAmount deposited: $%.2f\nType Of Account: %s\n",
                r.accountNbr,
                r.deposit.month, r.deposit.day, r.deposit.year,
                r.country,
@@ -544,34 +568,34 @@ void checkAcc(struct User u, sqlite3 *db)
         {
             interest = (r.amount * 0.07) / 12;
             printf("_____________________\n");
-            printf("You will get $%.2f as interest on day %d of every month\n", interest, r.deposit.day);
+            printf("You will get $%.2f as interest on day %d of every month.\n", interest, r.deposit.day);
         }
         // fixed01: 4% rate × 1 year = 4% total, paid at end of year
         else if (strcmp(r.accountType, "fixed01") == 0)
         {
             interest = r.amount * 0.04 * 1;
             printf("_____________________\n");
-            printf("You will get $%.2f as interest on %d/%d/%d\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 1);
+            printf("You will get $%.2f as interest on %d/%d/%d.\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 1);
         }
         // fixed02: 5% rate × 2 years = 10% total, paid at end of term
         else if (strcmp(r.accountType, "fixed02") == 0)
         {
             interest = r.amount * 0.05 * 2;
             printf("_____________________\n");
-            printf("You will get $%.2f as interest on %d/%d/%d\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 2);
+            printf("You will get $%.2f as interest on %d/%d/%d.\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 2);
         }
         // fixed03: 8% rate × 3 years = 24% total, paid at end of term
         else if (strcmp(r.accountType, "fixed03") == 0)
         {
             interest = r.amount * 0.08 * 3;
             printf("_____________________\n");
-            printf("You will get $%.2f as interest on %d/%d/%d\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 3);
+            printf("You will get $%.2f as interest on %d/%d/%d.\n", interest, r.deposit.month, r.deposit.day, r.deposit.year + 3);
         }
         // current: no interest applies
         else if (strcmp(r.accountType, "current") == 0)
         {
             printf("_____________________\n");
-            printf("You will not get interests because the account is of type current\n");
+            printf("You will not get interest because the account is of type current.\n");
         }
     }
     sqlite3_finalize(stmt);
@@ -657,7 +681,7 @@ void makeTransaction(struct User u, sqlite3 *db)
         printf("\nEnter the account number (or enter -1 to return to main menu): ");
         if (scanf("%d", &accNbr) == 1)
             break;
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
     }
     if (accNbr == -1)
@@ -705,9 +729,10 @@ void makeTransaction(struct User u, sqlite3 *db)
     do
     {
         printf("_____________________\n");
-        printf("\nDeposit: 1 or Withdrawal: 2 ?");
-        if (scanf("%d", &DorW) != 1) {
-            while (getchar() != '\n');
+        printf("\nDeposit: 1 or Withdrawal: 2 ? ");
+        if (scanf("%d", &DorW) != 1)
+        {
+            clearInputBuffer();
             DorW = -1;
         }
 
@@ -730,7 +755,7 @@ void makeTransaction(struct User u, sqlite3 *db)
                     if (deposit > 0.0)
                         break;
                 }
-                while (getchar() != '\n');
+                clearInputBuffer();
                 printf("%s✖ Invalid amount! Must be a positive number (or 0 to cancel).%s\n", COLOR_RED, COLOR_RESET);
             }
             r.amount += deposit; // update the local amount
@@ -758,7 +783,7 @@ void makeTransaction(struct User u, sqlite3 *db)
                         if (withdraw > 0.0)
                             break;
                     }
-                    while (getchar() != '\n');
+                    clearInputBuffer();
                     printf("%s✖ Invalid amount! Must be a positive number (or 0 to cancel).%s\n", COLOR_RED, COLOR_RESET);
                 }
 
@@ -820,7 +845,7 @@ void updateAcc(struct User u, sqlite3 *db)
         printf("\nEnter the account number to update (or enter -1 to return to main menu): ");
         if (scanf("%d", &accNbr) != 1)
         {
-            while (getchar() != '\n');
+            clearInputBuffer();
             printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
             sleep(2);
             continue;
@@ -844,11 +869,11 @@ void updateAcc(struct User u, sqlite3 *db)
             sqlite3_finalize(stmt);
             break;
         }
-        
+
         // Account not found: show a clear error message, print warning and try again
         sqlite3_finalize(stmt);
         printf("%s\n✖ Error: Account #%d does not exist or does not belong to you.%s\n", COLOR_RED, accNbr, COLOR_RESET);
-        printf("Please choose from one of your available accounts listed .\n");
+        printf("Please choose from one of your available accounts listed.\n");
         sleep(3);
     }
 
@@ -858,9 +883,10 @@ void updateAcc(struct User u, sqlite3 *db)
     {
         printf("_____________________\n");
         printf("What do you want to update?\n");
-        printf("Phone number:1  or country:2 ?");
-        if (scanf("%d", &choice) != 1) {
-            while (getchar() != '\n');
+        printf("Phone number: 1 or Country: 2 ? ");
+        if (scanf("%d", &choice) != 1)
+        {
+            clearInputBuffer();
             choice = -1;
         }
 
@@ -876,10 +902,10 @@ void updateAcc(struct User u, sqlite3 *db)
                 printf("\nEnter the new phone number (with country code) or enter 0 to cancel: ");
                 if (scanf("%19s", phoneStr) != 1)
                 {
-                    while (getchar() != '\n');
+                    clearInputBuffer();
                     continue;
                 }
-                while (getchar() != '\n');
+                clearInputBuffer();
 
                 if (strcmp(phoneStr, "0") == 0)
                 {
@@ -915,7 +941,11 @@ void updateAcc(struct User u, sqlite3 *db)
             {
                 printf("\nEnter the new country (or enter 0 to cancel): ");
                 // Use a width limit of 99 to prevent buffer overflow on the 100-byte newCountry buffer.
-                scanf("%99s", newCountry);
+                if (scanf("%99s", newCountry) != 1)
+                {
+                    clearInputBuffer();
+                    continue;
+                }
                 if (strcmp(newCountry, "0") == 0)
                 {
                     printf("\nUpdate cancelled.\n");
@@ -965,7 +995,7 @@ void removeAcc(struct User u, sqlite3 *db)
         printf("\nEnter the account number (or enter -1 to return to main menu): ");
         if (scanf("%d", &accNbr) == 1)
             break;
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
     }
     if (accNbr == -1)
@@ -979,7 +1009,7 @@ void removeAcc(struct User u, sqlite3 *db)
         "DELETE FROM records WHERE user_id = ? AND account_nbr = ?;",
         -1, &stmt, NULL);
     sqlite3_bind_int(stmt, 1, u.id);
-    sqlite3_bind_int (stmt, 2, accNbr);
+    sqlite3_bind_int(stmt, 2, accNbr);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
 
@@ -1016,7 +1046,7 @@ void transferOwner(struct User u, sqlite3 *db)
         printf("\nEnter the account number (or enter -1 to return to main menu): ");
         if (scanf("%d", &accNbr) == 1)
             break;
-        while (getchar() != '\n');
+        clearInputBuffer();
         printf("%s✖ Invalid account number! Please enter digits only.%s\n", COLOR_RED, COLOR_RESET);
     }
     if (accNbr == -1)
@@ -1030,7 +1060,7 @@ void transferOwner(struct User u, sqlite3 *db)
         "SELECT id FROM records WHERE user_id = ? AND account_nbr = ?;",
         -1, &stmt, NULL);
     sqlite3_bind_int(stmt, 1, u.id);
-    sqlite3_bind_int (stmt, 2, accNbr);
+    sqlite3_bind_int(stmt, 2, accNbr);
 
     if (sqlite3_step(stmt) != SQLITE_ROW)
     {
@@ -1043,9 +1073,13 @@ void transferOwner(struct User u, sqlite3 *db)
     // --- Ask for the recipient's username ---
     char newUserName[100];
     printf("_____________________\n");
-    printf("\nEnter the new owner name:");
+    printf("\nEnter the new owner name: ");
     // Use a width limit of 99 to prevent buffer overflow on the 100-byte newUserName buffer.
-    scanf("%99s", newUserName);
+    if (scanf("%99s", newUserName) != 1)
+    {
+        clearInputBuffer();
+        newUserName[0] = '\0';
+    }
 
     // Prevent user from transferring an account to themselves
     if (strcmp(newUserName, u.name) == 0)
@@ -1115,7 +1149,8 @@ void transferOwner(struct User u, sqlite3 *db)
     {
         char notifMsg[300];
         snprintf(notifMsg, sizeof(notifMsg), "Account #%d has been transferred to you by %s.", accNbr, u.name);
-        write(fd, notifMsg, strlen(notifMsg));
+        ssize_t written = write(fd, notifMsg, strlen(notifMsg));
+        (void)written;
         close(fd);
     }
 

@@ -45,6 +45,11 @@ static void seedDB(sqlite3 *db)
             }
 
             sqlite3_exec(db, "COMMIT;", NULL, NULL, &err);
+            if (err != NULL)
+            {
+                sqlite3_free(err);
+                err = NULL;
+            }
             fclose(fp);
             printf("%s✔ Seeded users from users.txt into database.%s\n", COLOR_GREEN, COLOR_RESET);
         }
@@ -72,14 +77,14 @@ static void seedDB(sqlite3 *db)
 
             // Parse the same format used by the old getAccountFromFile:
             // id user_id name account_nbr MM/DD/YYYY country phone amount type
-            while (fscanf(fp, "%d %d %s %d %d/%d/%d %s %lld %lf %s",
+            while (fscanf(fp, "%d %d %99s %d %d/%d/%d %99s %lld %lf %9s",
                           &id, &userId, name, &accountNbr,
                           &month, &day, &year,
                           country, &phone, &amount, accountType) == 11)
             {
                 // Format the date back into a "MM/DD/YYYY" text string for the DB
                 char dateStr[20];
-                sprintf(dateStr, "%d/%d/%d", month, day, year);
+                snprintf(dateStr, sizeof(dateStr), "%d/%d/%d", month, day, year);
 
                 // Prepare INSERT statement - notice we do not include the redundant 'name' column anymore.
                 sqlite3_prepare_v2(db,
@@ -100,6 +105,11 @@ static void seedDB(sqlite3 *db)
             }
 
             sqlite3_exec(db, "COMMIT;", NULL, NULL, &err);
+            if (err != NULL)
+            {
+                sqlite3_free(err);
+                err = NULL;
+            }
             fclose(fp);
             printf("%s✔ Seeded records from records.txt into database.%s\n", COLOR_GREEN, COLOR_RESET);
         }
@@ -108,7 +118,7 @@ static void seedDB(sqlite3 *db)
 
 // initDB opens (or creates) the SQLite database file and ensures
 // both the users and records tables exist before returning the db pointer.
-sqlite3 *initDB()
+sqlite3 *initDB(void)
 {
     sqlite3 *db;
 
@@ -118,6 +128,9 @@ sqlite3 *initDB()
         printf("Error opening database: %s\n", sqlite3_errmsg(db));
         exit(1);
     }
+
+    // Enable foreign key constraint enforcement in SQLite
+    sqlite3_exec(db, "PRAGMA foreign_keys = ON;", NULL, NULL, NULL);
 
     // Create tables if they do not already exist.
     // The 'records' table is now normalized: 'name' is removed (since it's a duplicate of users.name),

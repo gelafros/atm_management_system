@@ -1,8 +1,6 @@
 #include <termios.h>
 #include "header.h"
 
-char *USERS = "./data/users.txt";
-
 // FIPS 180-4 SHA-256 constants
 static const uint32_t K256[64] = {
     0x428a2f98UL, 0x71374491UL, 0xb5c0fbcfUL, 0xe9b5dba5UL,
@@ -23,6 +21,7 @@ static const uint32_t K256[64] = {
     0x90befffaUL, 0xa4506cebUL, 0xbef9a3f7UL, 0xc67178f2UL
 };
 
+// rotr32 performs a 32-bit circular right rotation (rotate right by n bits).
 static uint32_t rotr32(uint32_t x, uint32_t n)
 {
     return (x >> n) | (x << (32U - n));
@@ -150,12 +149,16 @@ void getMaskedPassword(char *password)
 void loginMenu(char a[50], char pass[50])
 {
     system("clear");
-    printf("\n\n\n\t\t\t\t   Bank Management System\n\t\t\t\t\t User Login:");
+    printf("\n\n\n\t\t\t\t   Bank Management System\n\t\t\t\t\t User Login: ");
     // Use a width limit of 49 to prevent buffer overflow on the 50-byte username buffer.
-    scanf("%49s", a);
-    while (getchar() != '\n'); // Clear the newline left in the buffer by scanf
+    if (scanf("%49s", a) != 1)
+    {
+        a[0] = '\0';
+    }
+    int ch;
+    while ((ch = getchar()) != '\n' && ch != EOF); // Clear the newline left in the buffer by scanf
 
-    printf("\n\n\n\n\n\t\t\t\tEnter the password to login:");
+    printf("\n\n\n\n\n\t\t\t\tEnter the password to login: ");
     getMaskedPassword(pass);
 }
 
@@ -175,10 +178,13 @@ const char *getPassword(struct User u, sqlite3 *db)
     if (sqlite3_step(stmt) == SQLITE_ROW)
     {
         const char *pass = (const char *)sqlite3_column_text(stmt, 0);
-        strncpy(stored_hash, pass, sizeof(stored_hash) - 1);
-        stored_hash[sizeof(stored_hash) - 1] = '\0';
-        sqlite3_finalize(stmt);
-        return stored_hash;
+        if (pass != NULL)
+        {
+            strncpy(stored_hash, pass, sizeof(stored_hash) - 1);
+            stored_hash[sizeof(stored_hash) - 1] = '\0';
+            sqlite3_finalize(stmt);
+            return stored_hash;
+        }
     }
 
     sqlite3_finalize(stmt);

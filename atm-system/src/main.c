@@ -1,15 +1,17 @@
 #include "header.h"
 
-// Globals to manage the background notification child process and its FIFO pipe
+// Globals to manage the background notification child process, its FIFO pipe, and DB connection
 static pid_t notification_child_pid = -1;
 static char fifo_path[150] = "";
+static sqlite3 *global_db = NULL;
 
-// stopNotificationListener kills the child background listener and unlinks the FIFO file
-void stopNotificationListener()
+// stopNotificationListener kills the child background listener, reaps it, unlinks the FIFO file, and closes the DB
+void stopNotificationListener(void)
 {
     if (notification_child_pid > 0)
     {
         kill(notification_child_pid, SIGTERM);
+        waitpid(notification_child_pid, NULL, 0);
         notification_child_pid = -1;
     }
     if (fifo_path[0] != '\0')
@@ -17,14 +19,37 @@ void stopNotificationListener()
         unlink(fifo_path);
         fifo_path[0] = '\0';
     }
+    if (global_db != NULL)
+    {
+        sqlite3_close(global_db);
+        global_db = NULL;
+    }
+}
+
+// handleSignalCleanup handles SIGINT and SIGTERM by stopping the background listener and cleaning up resources.
+static void handleSignalCleanup(int sig)
+{
+    (void)sig;
+    stopNotificationListener();
+    _exit(0);
 }
 
 // startNotificationListener forks a background child process that blocks on the user's FIFO
 // and prints any incoming transfer notifications directly to the terminal instantly.
 void startNotificationListener(struct User u)
 {
-    // Clean up any old listener first
-    stopNotificationListener();
+    // Clean up any old listener first (without closing active DB)
+    if (notification_child_pid > 0)
+    {
+        kill(notification_child_pid, SIGTERM);
+        waitpid(notification_child_pid, NULL, 0);
+        notification_child_pid = -1;
+    }
+    if (fifo_path[0] != '\0')
+    {
+        unlink(fifo_path);
+        fifo_path[0] = '\0';
+    }
 
     // Construct the path for this user's named pipe
     snprintf(fifo_path, sizeof(fifo_path), "./data/fifo_%s", u.name);
@@ -64,17 +89,19 @@ void startNotificationListener(struct User u)
             }
             close(fd);
         }
-        exit(0);
+        _exit(0);
     }
 
     // --- Parent Process ---
-    // Register the cleanup function to automatically run when the parent exits
+    // Register the cleanup function to automatically run when the parent exits or receives a termination signal
     atexit(stopNotificationListener);
+    signal(SIGINT, handleSignalCleanup);
+    signal(SIGTERM, handleSignalCleanup);
 }
 
 // mainMenu displays the primary ATM operations available to an authenticated user and handles their selection.
 // It routes the user to various system functions like creating accounts, making transactions, and checking balances.
-void mainMenu(struct User u,sqlite3 *db)
+void mainMenu(struct User u, sqlite3 *db)
 {
     int option;
     while (1)
@@ -93,9 +120,11 @@ void mainMenu(struct User u,sqlite3 *db)
         printf("\t\t" COLOR_BLUE "  [7]" COLOR_RESET " Transfer owner\n");
         printf("\t\t" COLOR_BLUE "  [8]" COLOR_RESET " Exit\n\n");
         printf("\t\t" STYLE_BOLD "  Choose option [1-8]: " COLOR_RESET);
-        
-        if (scanf("%d", &option) != 1) {
-            while (getchar() != '\n'); // Clear the input buffer
+
+        if (scanf("%d", &option) != 1)
+        {
+            int ch;
+            while ((ch = getchar()) != '\n' && ch != EOF); // Clear the input buffer
             option = -1; // Set to invalid option
         }
 
@@ -134,8 +163,8 @@ void mainMenu(struct User u,sqlite3 *db)
 }
 
 // initMenu displays the initial welcome screen, allowing users to log in or register a new account securely.
-// It manages password encryption, ensures usernames are unique during registration, and assigns sequential user IDs.
-void initMenu(struct User *u,sqlite3 *db)
+// It manages password hashing, ensures usernames are unique during registration, and assigns sequential user IDs.
+void initMenu(struct User *u, sqlite3 *db)
 {
     int r = 0;
     int option;
@@ -150,8 +179,10 @@ void initMenu(struct User *u,sqlite3 *db)
         printf("\t\t" COLOR_BLUE "  [2]" COLOR_RESET " Register a new account\n");
         printf("\t\t" COLOR_BLUE "  [3]" COLOR_RESET " Exit system\n\n");
         printf("\t\t" STYLE_BOLD "  Select option: " COLOR_RESET);
-        if (scanf("%d", &option) != 1) {
-            while (getchar() != '\n'); // Clear the input buffer
+        if (scanf("%d", &option) != 1)
+        {
+            int ch;
+            while ((ch = getchar()) != '\n' && ch != EOF); // Clear the input buffer
             option = -1; // Set to invalid option
         }
         switch (option)
@@ -211,10 +242,14 @@ void initMenu(struct User *u,sqlite3 *db)
                 int cancelled = 0;
                 while (1)
                 {
-                    printf("\n\n\t\"Type in a new Username (or enter 0 to return to welcome menu): ");
+                    printf("\n\n\tType in a new Username (or enter 0 to return to welcome menu): ");
                     // Use a width limit of 49 to prevent buffer overflow on the 50-byte username buffer.
-                    scanf("%49s", u->name);
-                    while (getchar() != '\n'); // Clear the newline left in the buffer
+                    if (scanf("%49s", u->name) != 1)
+                    {
+                        u->name[0] = '\0';
+                    }
+                    int ch;
+                    while ((ch = getchar()) != '\n' && ch != EOF); // Clear the newline left in the buffer
 
                     if (strcmp(u->name, "0") == 0)
                     {
@@ -257,7 +292,7 @@ void initMenu(struct User *u,sqlite3 *db)
 
             // --- Get and hash the password with salted SHA-256 ---
             char rawPassword[50];
-            printf("\n\t\"Type in a new Password: ");
+            printf("\n\tType in a new Password: ");
             getMaskedPassword(rawPassword);
             hashPassword(u->name, rawPassword, u->password);
 
@@ -296,21 +331,24 @@ void initMenu(struct User *u,sqlite3 *db)
             break;
         default:
             printf("%sInvalid operation! Please choose a valid option.%s\n", COLOR_RED, COLOR_RESET);
+            sleep(2);
+            break;
         }
     }
 }
 
 // main is the entry point of the ATM Management System, initializing the session and launching the interface.
-int main()
+int main(void)
 {
     struct User u;
-    sqlite3 *db=initDB();
-    initMenu(&u,db);
-    
+    sqlite3 *db = initDB();
+    global_db = db;
+    initMenu(&u, db);
+
     // Start background IPC notification listener for this session
     startNotificationListener(u);
 
-    mainMenu(u,db);
-    sqlite3_close(db);
+    mainMenu(u, db);
+    stopNotificationListener();
     return 0;
 }

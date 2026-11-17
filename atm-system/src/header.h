@@ -12,9 +12,11 @@
 // Systems programming headers for named pipes (FIFOs), signal handling, and error checking
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <errno.h>
+#include <strings.h>
 
 #define COLOR_RED     "\x1b[31m"
 #define COLOR_GREEN   "\x1b[32m"
@@ -26,12 +28,13 @@
 #define STYLE_BOLD    "\x1b[1m"
 #define STYLE_DIM     "\x1b[2m"
 
+// Date represents a calendar date with month, day, and year components.
 struct Date
 {
     int month, day, year;
 };
 
-// all fields for each record of an account
+// Record holds all attributes of a single customer bank account.
 struct Record
 {
     int id;
@@ -46,6 +49,7 @@ struct Record
     struct Date withdraw;
 };
 
+// User represents an authenticated or registering system user.
 struct User
 {
     int id;
@@ -53,13 +57,13 @@ struct User
     char password[65];
 };
 
-// authentication functions
+// Authentication functions (auth.c)
 void loginMenu(char a[50], char pass[50]);
 void hashPassword(const char *username, const char *password, char out_hex[65]);
 const char *getPassword(struct User u, sqlite3 *db);
 void getMaskedPassword(char *password);
 
-// system function
+// Core banking system functions (system.c)
 void createNewAcc(struct User u, sqlite3 *db);
 void mainMenu(struct User u, sqlite3 *db);
 void checkAllAccounts(struct User u, sqlite3 *db);
@@ -70,7 +74,8 @@ void removeAcc(struct User u, sqlite3 *db);
 void transferOwner(struct User u, sqlite3 *db);
 void displayUserAccounts(struct User u, sqlite3 *db);
 
-// database functions
-sqlite3 *initDB();
+// Database initialization and seeding (db.c)
+sqlite3 *initDB(void);
 
 #endif
+
