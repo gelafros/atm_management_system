@@ -26,7 +26,7 @@ A command-line banking and ATM management system written in **C** backed by **SQ
 
 ```text
 atm-system/
-├── Makefile                 # Strict C build (-Wall -Wextra -lsqlite3)
+├── Makefile                 # Strict C build (-Wall -Wextra -pedantic -lsqlite3)
 ├── data/
 │   ├── users.txt            # Legacy user seed data (migrated on first startup)
 │   ├── records.txt          # Legacy account seed data (migrated on first startup)
@@ -61,6 +61,26 @@ Clean build artifacts:
 ```bash
 make clean
 ```
+
+### Features & Operations
+
+1. **Authentication & Registration**:
+   - Register a new user with unique username validation and masked password entry (`*`).
+   - Login with constant-format salted SHA-256 verification against SQLite.
+2. **Create New Account**:
+   - Supports manual or auto-generated account numbers (`0`), validated dates (`MM/DD/YYYY`), recognized international country names + dial codes, validated phone numbers (8–15 digits), initial deposit, and account type selection.
+3. **Update Account Information**:
+   - Modify the registered phone number or country on any owned account with live validation.
+4. **Check Single Account & Interest Calculation**:
+   - Inspect full account details and projected interest payouts based on account type and deposit date.
+5. **List Owned Accounts**:
+   - View a formatted summary of all accounts linked to the authenticated user.
+6. **Make Transactions (Deposit / Withdraw)**:
+   - Deposit or withdraw funds with balance verification, overdraft protection, and fixed-term account lock enforcement.
+7. **Remove Account**:
+   - Delete an existing account owned by the user from SQLite.
+8. **Transfer Account Ownership (with Real-Time IPC Alert)**:
+   - Reassign an account to another registered user and dispatch an immediate notification over `./data/fifo_<recipient>` if the recipient is logged in on another terminal.
 
 ---
 
