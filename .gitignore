@@ -4,5 +4,19 @@ atm-system/atm
 # Object files
 atm-system/src/*.o
 
-# SQLite database (auto-generated from seed on first run)
+# SQLite database and journal/WAL files (auto-generated from seed on first run)
 atm-system/data/atm.db
+atm-system/data/atm.db-journal
+atm-system/data/atm.db-wal
+atm-system/data/atm.db-shm
+
+# Runtime named pipes (FIFOs)
+atm-system/data/fifo_*
+
+# Environment & IDE files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~
+

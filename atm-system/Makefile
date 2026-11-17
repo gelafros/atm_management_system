@@ -1,6 +1,10 @@
 CC = cc
-CFLAGS = -Wall -Wextra
+CFLAGS = -Wall -Wextra -pedantic
 objects = src/main.o src/system.o src/auth.o src/db.o
+
+.PHONY: all clean
+
+all: atm
 
 atm : $(objects)
 	$(CC) $(CFLAGS) -o atm $(objects) -lsqlite3
@@ -9,4 +13,5 @@ atm : $(objects)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean :
-	rm -f $(objects) atm
+	rm -f $(objects) atm data/fifo_*
+
