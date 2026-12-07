@@ -1,9 +1,27 @@
 name: CI
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
 jobs:
-  build:
+  build-and-test:
+    name: Build & Unit Tests (GCC + SQLite3)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
-      - run: make -C atm-system
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install SQLite3 development headers
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Build ATM binary
+        run: make -C atm-system
+
+      - name: Run C unit tests
+        run: make -C atm-system test
