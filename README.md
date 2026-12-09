@@ -56,6 +56,13 @@ make
 ./atm
 ```
 
+Run the C unit test suite (salted SHA-256 hashing & SQLite3 persistence):
+
+```bash
+cd atm-system
+make test
+```
+
 Clean build artifacts:
 
 ```bash
